@@ -1,3 +1,4 @@
+// src/order/order.service.ts
 import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -7,6 +8,7 @@ import { User } from 'src/users/entities/user.entity';
 import { Product } from 'src/product/entities/product.entity';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderDto, OrderStatus } from './dto/update-order.dto';
+import { CheckoutDto } from './dto/CheckoutDto';
 
 @Injectable()
 export class OrderService {
@@ -25,24 +27,18 @@ export class OrderService {
   ) {}
 
   /**
-   * 🛍️ Créer une nouvelle commande
+   * 🛍️ Créer une commande classique (CreateOrderDto)
    */
   async create(createOrderDto: CreateOrderDto, userId: number): Promise<Order> {
     const user = await this.userRepository.findOne({ where: { id: userId } });
     if (!user) throw new NotFoundException(`Utilisateur ${userId} introuvable`);
 
-    // Créer une commande initiale (sans total)
-    const order = this.orderRepository.create({
-      user,
-      total: 0,
-      status: OrderStatus.PENDING,
-    });
+    const order = this.orderRepository.create({ user, total: 0, status: OrderStatus.PENDING });
     const savedOrder = await this.orderRepository.save(order);
 
     let total = 0;
     const orderItems: OrderItem[] = [];
 
-    // Boucle sur chaque produit de la commande
     for (const itemDto of createOrderDto.items) {
       const product = await this.productRepository.findOne({ where: { id: itemDto.productId } });
       if (!product) throw new NotFoundException(`Produit ${itemDto.productId} introuvable`);
@@ -63,23 +59,69 @@ export class OrderService {
       orderItems.push(orderItem);
     }
 
-    // Mettre à jour le total
     savedOrder.total = total;
     await this.orderRepository.save(savedOrder);
 
-    // Retourner la commande complète avec relations
     const completeOrder = await this.orderRepository.findOne({
       where: { id: savedOrder.id },
       relations: ['user', 'items', 'items.product'],
     });
+
+    if (!completeOrder) throw new NotFoundException(`Commande ${savedOrder.id} introuvable`);
+    return completeOrder;
+  }
+
+  /**
+   * 🔁 Checkout (depuis le frontend)
+   */
+  async checkout(checkoutDto: CheckoutDto, userId: number): Promise<Order> {
+    const user = await this.userRepository.findOne({ where: { id: userId } });
+    if (!user) throw new NotFoundException(`Utilisateur ${userId} introuvable`);
+
+    const order = this.orderRepository.create({
+      user,
+      total: 0,
+      status: OrderStatus.PENDING,
+    });
+    const savedOrder = await this.orderRepository.save(order);
+
+    let total = 0;
+    const orderItems: OrderItem[] = [];
+
+    for (const itemDto of checkoutDto.items) {
+      const product = await this.productRepository.findOne({ where: { id: itemDto.productId } });
+      if (!product) throw new NotFoundException(`Produit ${itemDto.productId} introuvable`);
+
+      const prix = product.prix;
+      const quantity = itemDto.quantity;
+
+      total += prix * quantity;
+
+      const orderItem = this.orderItemRepository.create({
+        order: savedOrder,
+        product,
+        quantity,
+        prix,
+      });
+
+      await this.orderItemRepository.save(orderItem);
+      orderItems.push(orderItem);
+    }
+
+    savedOrder.total = total;
+    await this.orderRepository.save(savedOrder);
+
+    const completeOrder = await this.orderRepository.findOne({
+      where: { id: savedOrder.id },
+      relations: ['user', 'items', 'items.product'],
+    });
+
     if (!completeOrder) throw new NotFoundException(`Commande ${savedOrder.id} introuvable`);
     return completeOrder;
   }
 
   /**
    * 📦 Récupérer toutes les commandes
-   * Si userId est fourni → commandes de l'utilisateur
-   * Sinon → toutes les commandes (admin)
    */
   async findAll(userId?: number): Promise<Order[]> {
     const where = userId ? { user: { id: userId } } : {};
@@ -100,7 +142,6 @@ export class OrderService {
     });
 
     if (!order) throw new NotFoundException(`Commande ${id} introuvable`);
-
     if (!isAdmin && order.user.id !== userId) {
       throw new ForbiddenException(`Accès refusé à cette commande`);
     }
@@ -133,7 +174,6 @@ export class OrderService {
     });
     if (!order) throw new NotFoundException(`Commande ${id} introuvable`);
 
-    // Supprimer d'abord les items
     await this.orderItemRepository.remove(order.items);
     await this.orderRepository.remove(order);
 

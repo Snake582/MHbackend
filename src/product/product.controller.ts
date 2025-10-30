@@ -46,7 +46,12 @@ export class ProductController {
   create(@Body() dto: CreateProductDto) {
     return this.productService.create(dto);
   }
-
+/**
+   @Post('seed')
+  async seedProducts(@Body() products: CreateProductDto[]) {
+    return this.productService.seedProducts(products);
+  }
+ */
   @Get()
   findAll() {
     return this.productService.findAll();

@@ -1,3 +1,4 @@
+// src/order/order.controller.ts
 import {
   Controller,
   Post,
@@ -15,12 +16,13 @@ import { CreateOrderDto } from './dto/create-order.dto';
 import { AuthGuard } from '@nestjs/passport';
 import type { Request } from 'express';
 import { UpdateOrderDto } from './dto/update-order.dto';
+import { CheckoutDto } from './dto/CheckoutDto';
 
 @Controller('order')
 export class OrderController {
   constructor(private readonly orderService: OrderService) {}
 
-  // Créer une commande
+  // Créer une commande classique
   @Post()
   @UseGuards(AuthGuard('jwt'))
   async create(@Body() dto: CreateOrderDto, @Req() req: Request) {
@@ -49,15 +51,23 @@ export class OrderController {
 
   // Récupérer une commande par ID
   @Get(':id')
-@UseGuards(AuthGuard('jwt'))
-findOne(@Param('id') id: string, @Req() req: Request) {
-  const user = req.user as { userId: number; role: string };
-  if (user.role === 'admin') {
-    return this.orderService.findOne(+id, undefined, true);
+  @UseGuards(AuthGuard('jwt'))
+  findOne(@Param('id') id: string, @Req() req: Request) {
+    const user = req.user as { userId: number; role: string };
+    if (user.role === 'admin') {
+      return this.orderService.findOne(+id, undefined, true);
+    }
+    return this.orderService.findOne(+id, user.userId, false);
   }
-  return this.orderService.findOne(+id, user.userId, false);
-}
 
+  // ✅ Checkout
+  @Post('checkout')
+  @UseGuards(AuthGuard('jwt'))
+  async checkout(@Body() checkoutDto: CheckoutDto, @Req() req: Request) {
+    const user = req.user as { userId: number };
+    if (!user) throw new ForbiddenException('Vous devez être connecté');
+    return this.orderService.checkout(checkoutDto, user.userId);
+  }
 
   // Mettre à jour une commande (admin uniquement)
   @Patch(':id')

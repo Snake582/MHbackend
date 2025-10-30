@@ -18,7 +18,12 @@ export class ProductService {
     const product = this.productRepo.create(dto);
     return this.productRepo.save(product);
   }
-
+/** 
+  async seedProducts(products: CreateProductDto[]) {
+    await this.productRepo.save(products);
+    return { message: 'Produits enregistrés avec succès !' };
+  }
+*/
   async createProductWithImage(
     file: Express.Multer.File,
     dto: CreateProductDto,
